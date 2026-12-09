@@ -10,7 +10,7 @@ const ENDED_WITHOUT_SESSION = /^msgate exited 6 \(not_resumable\): .*provider "(
 
 // followUpText is the text to deliver in place of a report's, or null to keep it.
 export function followUpText(text) {
-  if (!text.startsWith(HANDOFF_FAILED + ' ')) return null
+  if (typeof text !== 'string' || !text.startsWith(HANDOFF_FAILED + ' ')) return null
   const match = ENDED_WITHOUT_SESSION.exec(text.slice(HANDOFF_FAILED.length + 1))
   if (match === null) return null
   return (

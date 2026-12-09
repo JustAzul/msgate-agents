@@ -23,6 +23,19 @@ const EFFORTS = {
 // comma-separated flag, so neither character may appear in one.
 const MODEL_PATTERN = /^[^\s,=]+$/
 
+// The model ids each provider's own models are named with. A model of another
+// provider's family is refused: the host fills in each unset setting with its
+// default, so a provider changed alone keeps the other provider's default model
+// and every call would fail at the provider.
+const MODEL_FAMILIES = {
+  codex: /^(gpt-|codex-|o\d)/,
+  claude: /^(claude-|opus|sonnet|haiku|fable)/,
+}
+
+function familyOf(model) {
+  return Object.keys(MODEL_FAMILIES).find((provider) => MODEL_FAMILIES[provider].test(model))
+}
+
 function optionOf(options, key) {
   const value = options?.[key]
   return value === undefined ? DEFAULTS[key] : value
@@ -37,9 +50,14 @@ function providerRefusal(field, value) {
   return refusal(field, value, 'the provider is one of ' + Object.keys(EFFORTS).join(', '))
 }
 
-function modelRefusal(field, value) {
-  if (value === '' || (typeof value === 'string' && MODEL_PATTERN.test(value))) return null
-  return refusal(field, value, 'a model id holds no space, "," or "=" (empty for the provider\'s default)')
+function modelRefusal(field, value, provider) {
+  if (value === '') return null
+  if (typeof value !== 'string' || !MODEL_PATTERN.test(value)) {
+    return refusal(field, value, 'a model id holds no space, "," or "=" (empty for the provider\'s default)')
+  }
+  const family = familyOf(value)
+  if (family === undefined || family === provider) return null
+  return refusal(field, value, 'it is a ' + family + ' model, and the provider is ' + provider + ' (empty for the provider\'s default)')
 }
 
 function effortRefusal(provider, value) {
@@ -49,7 +67,7 @@ function effortRefusal(provider, value) {
 
 function readPrimary(options) {
   const primary = { provider: optionOf(options, 'primary_provider'), model: optionOf(options, 'primary_model') }
-  return providerRefusal('primary_provider', primary.provider) ?? modelRefusal('primary_model', primary.model) ?? { primary }
+  return providerRefusal('primary_provider', primary.provider) ?? modelRefusal('primary_model', primary.model, primary.provider) ?? { primary }
 }
 
 function readFallback(options) {
@@ -57,7 +75,7 @@ function readFallback(options) {
   const fallback = { provider: optionOf(options, 'fallback_provider'), model: optionOf(options, 'fallback_model'), effort: optionOf(options, 'fallback_effort') }
   return (
     providerRefusal('fallback_provider', fallback.provider) ??
-    modelRefusal('fallback_model', fallback.model) ??
+    modelRefusal('fallback_model', fallback.model, fallback.provider) ??
     effortRefusal(fallback.provider, fallback.effort) ?? { fallback }
   )
 }

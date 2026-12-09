@@ -87,7 +87,21 @@ const BAD_SETTINGS: [string, Record<string, unknown>, string, string][] = [
   ['a fallback model with an equals sign', { fallback_model: 'a=b' }, 'fallback_model', 'a=b'],
   ['an effort Claude does not take', { fallback_effort: 'turbo' }, 'fallback_effort', 'turbo'],
   ['an effort Codex does not take', { fallback_provider: 'codex', fallback_model: 'gpt-6.2-sol', fallback_effort: 'max' }, 'fallback_effort', 'max'],
+  // Changing a provider alone keeps the other provider's default model.
+  ['claude as the primary with the codex default model', { primary_provider: 'claude' }, 'primary_model', 'gpt-6.2-sol'],
+  ['codex as the fallback with the claude default model', { fallback_provider: 'codex' }, 'fallback_model', 'claude-opus-5-5'],
 ]
+
+test('a provider with an empty model runs on the provider\'s own default', { options: { primary_provider: 'claude', primary_model: '', fallback_provider: 'codex', fallback_model: '' } }, async ($, on) => {
+  const w = world(on, present('1.7.0'))
+  await $.session.start(START)
+
+  expect(w.toasts).toEqual([])
+  const call = byType(w)['second-opinion']
+  expect('model' in call).toBe(false)
+  expect(call.provider).toBe('claude')
+  expect(call.fallback).toEqual([{ provider: 'codex', effort: 'high' }])
+})
 
 for (const [label, options, field, value] of BAD_SETTINGS) {
   test('a setting with ' + label + ' is refused with one toast naming it, and no type is backed or offered', { options }, async ($, on) => {
