@@ -44,8 +44,8 @@ Be direct. Disagreement is the point; consensus theater is not useful here.
 
 ## After the run
 
-- Open with the verdict, naming the provider that answered (`msgate status
-  <run_id>`, the `provider:` line): "Codex agrees" or "Codex disagrees on [X]".
+- Open with the verdict, naming the provider that answered (SKILL.md, "After
+  the run", step 1): "[provider] agrees" or "[provider] disagrees on [X]".
 - On disagreement, do not capitulate automatically. Weigh the reasoning, then
   update the recommendation, rebut it, or put both takes in front of the user.
 - Pressing on one point is a follow-up to the same conversation (`msgate send`, a SendMessage, or `run` with the `conversation_id`), not a new dispatch.
