@@ -1,11 +1,49 @@
 {
   "name": "msgate-agents",
-  "description": "msgate-agents: ready-made agent types (second opinion, code review, cross-check, expert persona, delegation, ad hoc) that the msgate engine plugin answers with Codex, plus the dispatch skill.",
+  "description": "msgate-agents: ready-made agent types (second opinion, code review, cross-check, expert persona, delegation, ad hoc) that the msgate engine plugin answers with Codex, falling back to Claude, both configurable, plus the dispatch skill.",
   "author": {
     "name": "Diego (Azul) Ferreira"
   },
   "license": "MIT",
   "homepage": "https://github.com/JustAzul/msgate-agents",
   "repository": "https://github.com/JustAzul/msgate-agents",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "primary_provider": {
+      "type": "string",
+      "title": "Primary provider",
+      "description": "The msgate provider that answers every agent type first: codex or claude.",
+      "default": "codex"
+    },
+    "primary_model": {
+      "type": "string",
+      "title": "Primary model",
+      "description": "The model of the primary provider for every type but adhoc. Empty: the provider's own default.",
+      "default": "gpt-6.2-sol"
+    },
+    "fallback_enabled": {
+      "type": "boolean",
+      "title": "Fall back to a second provider",
+      "description": "With msgate engine 1.7.0 or later, a call the primary provider cannot take (out of quota, rate-limited, logged out) is answered by the fallback provider.",
+      "default": true
+    },
+    "fallback_provider": {
+      "type": "string",
+      "title": "Fallback provider",
+      "description": "The msgate provider that answers when the primary cannot: codex or claude.",
+      "default": "claude"
+    },
+    "fallback_model": {
+      "type": "string",
+      "title": "Fallback model",
+      "description": "The model of the fallback provider. Empty: the provider's own default.",
+      "default": "claude-opus-5-5"
+    },
+    "fallback_effort": {
+      "type": "string",
+      "title": "Fallback effort",
+      "description": "The effort of the fallback provider for every type. Empty: each type's own effort.",
+      "default": ""
+    }
+  }
 }

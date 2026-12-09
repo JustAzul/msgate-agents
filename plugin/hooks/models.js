@@ -1,5 +1,3 @@
-import { baseModelOf } from './agents.js'
-
 // Which of a provider's models become agent types of their own. Pure: it reads
 // the catalog the engine hands over and decides, and touches nothing else.
 // What counts as a model worth a type is the provider's policy, so each
@@ -41,7 +39,7 @@ function newestPerFamily(entries) {
   return entries.filter((entry) => newest.get(entry.slug.family) === entry)
 }
 
-function codexVariants(models) {
+function codexVariants(models, baseModelOf) {
   const entries = models
     .filter((model) => model.visibility !== CODEX_HIDDEN)
     .map((model) => ({ model, slug: slugOf(model.id) }))
@@ -57,17 +55,23 @@ function codexVariants(models) {
 // The policy of each provider, by the name the catalog carries.
 const POLICIES = { codex: codexVariants }
 
+// hasModelPolicy tells whether a provider's catalog can add variants at all.
+export function hasModelPolicy(provider) {
+  return Object.hasOwn(POLICIES, provider)
+}
+
 function isModel(value) {
   return typeof value === 'object' && value !== null && typeof value.id === 'string'
 }
 
 // modelVariants turns a catalog, `{ provider, models: [{ id, name, visibility }] }`,
-// into the agent types to add: `{ base, name, model, purpose }`. A catalog of
-// another shape is refused; a provider with no policy, or a model entry with no
-// id, adds nothing.
-export function modelVariants(catalog) {
+// into the agent types to add: `{ base, name, model, purpose }`. `baseModelOf`
+// names the model a base already runs on, which gets no variant of that base.
+// A catalog of another shape is refused; a provider with no policy, or a model
+// entry with no id, adds nothing.
+export function modelVariants(catalog, baseModelOf) {
   const isCatalog = typeof catalog === 'object' && catalog !== null && typeof catalog.provider === 'string' && Array.isArray(catalog.models)
   if (!isCatalog) throw new TypeError('the model catalog is not { provider, models: [...] }')
   if (!Object.hasOwn(POLICIES, catalog.provider)) return []
-  return POLICIES[catalog.provider](catalog.models.filter(isModel))
+  return POLICIES[catalog.provider](catalog.models.filter(isModel), baseModelOf)
 }

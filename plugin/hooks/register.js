@@ -1,5 +1,7 @@
-import { DISPATCH_SKILL, agentSpecs, agentTypeNames, backArgs, hasModels, isRunType, typeOf, variantBackArgs, variantSpecs } from './agents.js'
-import { modelVariants } from './models.js'
+import { DISPATCH_SKILL, agentSpecs, agentTypeNames, backArgs, baseModelOf, canRunOn, hasModels, isRunType, typeOf, variantBackArgs, variantSpecs } from './agents.js'
+import { problemText, readConfig } from './config.js'
+import { hasModelPolicy, modelVariants } from './models.js'
+import { followUpText } from './reports.js'
 import { startRunRows, stopRunRows } from './rows.js'
 
 // Set once the dispatch skill has loaded in this session; the agent types are
@@ -43,11 +45,11 @@ async function noteMissingEngine($, found) {
 
 // backTypes hands each type's profile to the engine and returns the names it
 // backed; a refusal hides only that type.
-async function backTypes($, version) {
+async function backTypes($, version, config) {
   const backed = []
   for (const name of agentTypeNames()) {
     try {
-      await $.msgate.backType(backArgs(name, version))
+      await $.msgate.backType(backArgs(name, version, config))
       backed.push(name)
     } catch (error) {
       $.ui.log('msgate-agents: the engine refused to back agent type ' + name + ': ' + messageOf(error), { to: 'debug' })
@@ -56,8 +58,8 @@ async function backTypes($, version) {
   return backed
 }
 
-async function registerAgentTypes($, version) {
-  for (const spec of agentSpecs(version)) {
+async function registerAgentTypes($, version, config) {
+  for (const spec of agentSpecs(version, config)) {
     try {
       await $.agent.register(spec)
     } catch (error) {
@@ -70,21 +72,21 @@ async function registerAgentTypes($, version) {
 // catalogVariants asks the engine for the provider's models and returns the
 // variants they call for. Any failure, an engine with no `models` among them,
 // leaves the session with the types it has.
-async function catalogVariants($) {
+async function catalogVariants($, config) {
   try {
     // `$.msgate.models` appears only as a call: the host's loader rejects it
     // used as a value (a `typeof` test) and drops the whole module. A missing
     // function is a TypeError and takes the same path as any catalog failure.
-    return modelVariants(await $.msgate.models())
+    return modelVariants(await $.msgate.models(), (base) => baseModelOf(base, config))
   } catch (error) {
     $.ui.log('msgate-agents: no model variants this session: ' + messageOf(error), { to: 'debug' })
     return []
   }
 }
 
-async function registerVariants($, version, variants) {
+async function registerVariants($, version, variants, config) {
   const registered = []
-  for (const [index, spec] of variantSpecs(version, variants).entries()) {
+  for (const [index, spec] of variantSpecs(version, variants, config).entries()) {
     try {
       await $.agent.register(spec)
       registered.push(variants[index])
@@ -100,14 +102,15 @@ async function registerVariants($, version, variants) {
 
 // addVariants registers the variants the catalog calls for and backs them with
 // the engine, once the types of the session are in place. It returns the names
-// the engine backed.
-async function addVariants($, version) {
-  if (!hasModels(version)) return []
-  const registered = await registerVariants($, version, await catalogVariants($))
+// the engine backed. The catalog is the default provider's, so it is read only
+// when the primary provider is one whose models make variants.
+async function addVariants($, version, config) {
+  if (!hasModels(version) || !hasModelPolicy(config.primary.provider)) return []
+  const registered = await registerVariants($, version, await catalogVariants($, config), config)
   const backed = []
   for (const variant of registered) {
     try {
-      await $.msgate.backType(variantBackArgs(variant, version))
+      await $.msgate.backType(variantBackArgs(variant, version, config))
       backed.push(variant.name)
     } catch (error) {
       $.ui.log('msgate-agents: the engine refused to back agent type ' + variant.name + ': ' + messageOf(error), { to: 'debug' })
@@ -140,20 +143,53 @@ async function isOurs($, agent) {
   }
 }
 
-export function register(on) {
+// settingsFor is the configuration read from the options, or the problem with
+// it, for an engine of this version.
+function settingsFor(read, version) {
+  if (read.problem !== undefined) return read
+  const provider = read.config.primary.provider
+  if (canRunOn(version, provider)) return read
+  return { problem: { field: 'primary_provider', value: provider, reason: 'a provider other than codex needs the msgate engine 1.7.0 or later, and this one is ' + version } }
+}
+
+// The configuration the types are registered with when the settings are
+// refused: they are registered hidden, so only their names matter.
+const DEFAULT_CONFIG = readConfig({}).config
+
+// backEverything backs the six types, the hidden run type and the model
+// variants, in that order, and records what the engine backed.
+async function backEverything($, version, config) {
+  const backed = await backTypes($, version, config)
+  await $.state.set(BACKED_TYPES, backed)
+  await startRunRows($, version)
+  const backedVariants = await addVariants($, version, config)
+  if (backedVariants.length > 0) await $.state.set(BACKED_TYPES, [...backed, ...backedVariants])
+}
+
+// refuseSettings backs no type of the six, so none is offered, and says why.
+async function refuseSettings($, version, problem) {
+  await $.state.set(BACKED_TYPES, [])
+  await startRunRows($, version)
+  await $.ui.toast(problemText(problem))
+  $.ui.log(problemText(problem), { to: 'debug' })
+}
+
+export function register(on, options) {
+  const read = readConfig(options)
+
   on('session.start', async ($, e, next) => {
     const found = await engineVersion($)
-    await registerAgentTypes($, found.version)
-    if (found.problem === undefined) {
-      const backed = await backTypes($, found.version)
-      await $.state.set(BACKED_TYPES, backed)
-      await startRunRows($, found.version)
-      const backedVariants = await addVariants($, found.version)
-      if (backedVariants.length > 0) await $.state.set(BACKED_TYPES, [...backed, ...backedVariants])
-    } else {
+    const settings = settingsFor(read, found.version)
+    await registerAgentTypes($, found.version, settings.config ?? DEFAULT_CONFIG)
+
+    if (found.problem !== undefined) {
       await $.state.set(BACKED_TYPES, [])
       stopRunRows()
       await noteMissingEngine($, found)
+    } else if (settings.problem !== undefined) {
+      await refuseSettings($, found.version, settings.problem)
+    } else {
+      await backEverything($, found.version, settings.config)
     }
     return next(e)
   })
@@ -169,4 +205,9 @@ export function register(on) {
     if (type === null) return next(e)
     return (await isOffered($, type)) ? next(e) : { isOffered: false }
   }).catch(async ($, e, next) => (next.called || !(await isOurs($, e.agent)) ? next(e) : { isOffered: false }))
+
+  on('agent.report', async ($, e, next) => {
+    const text = (await isOurs($, e.subagentType)) ? followUpText(e.text) : null
+    return next(text === null ? e : { ...e, text })
+  })
 }

@@ -3,7 +3,8 @@
 // memory.
 import { mock } from 'claude-code/testing'
 
-export type BackCall = { type: string; command: string; promptMode: string; model?: string; effort?: string; sandbox?: string; purpose?: string; stepped?: boolean }
+export type Candidate = { provider: string; model?: string; effort?: string }
+export type BackCall = { type: string; command: string; promptMode: string; model?: string; effort?: string; sandbox?: string; purpose?: string; stepped?: boolean; provider?: string; fallback?: Candidate[] }
 
 // How the fake engine behaves: present with a version, absent altogether, or
 // refusing the `backType` of the listed types. `hasModels: false` leaves the
@@ -109,5 +110,6 @@ export function world(on: any, engine: Engine = present()) {
   })
   on('agent.offer', () => ({ isOffered: true }))
   on('skill.prompt', (_$: any, e: any) => ({ text: e.text }))
+  on('agent.report', (_$: any, e: any) => ({ text: e.text }))
   return w
 }

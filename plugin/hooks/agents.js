@@ -1,6 +1,7 @@
 // The six agent types this plugin registers and the profile each one is backed
 // with. Nothing here touches the mods API, so it can be read and tested on its
 // own.
+import { chainOf } from './config.js'
 
 // The first line every failed hand-off answers with, so an answer that did not
 // come from the agent can never pass for one.
@@ -11,36 +12,42 @@ const SHARED_NOTE =
   ' The prompt must stand on its own: the agent sees nothing of this session.' +
   ' Use only when the user asks for Codex, GPT or another agent; never choose it on your own.'
 
-const MODEL = 'gpt-6.2-sol'
-
-// description: what the model reads when it picks a type. profile: what the
-// engine runs the type with; a setting left out is the provider's default.
+// description: what the model reads when it picks a type, after the name of the
+// primary provider. profile: what the engine runs the type with; a setting left
+// out is the provider's default. usesPrimaryModel: the type runs on the
+// configured primary model rather than the provider's default.
 const TYPES = {
   'second-opinion': {
-    description: 'Codex judges a decision, plan or design already drafted. Read-only.',
-    profile: { command: 'exec', promptMode: 'free', model: MODEL, effort: 'high', sandbox: 'read-only' },
+    description: 'judges a decision, plan or design already drafted. Read-only.',
+    profile: { command: 'exec', promptMode: 'free', effort: 'high', sandbox: 'read-only' },
+    usesPrimaryModel: true,
   },
   'code-review': {
     description:
-      'Codex runs its own review of a diff and returns findings with file and line. The prompt is the target and nothing else: ' +
+      'runs its own review of a diff and returns findings with file and line. The prompt is the target and nothing else: ' +
       REVIEW_TARGETS + '. Read-only.',
-    profile: { command: 'review', promptMode: 'review-target', model: MODEL, effort: 'high', sandbox: 'read-only' },
+    profile: { command: 'review', promptMode: 'review-target', effort: 'high', sandbox: 'read-only' },
+    usesPrimaryModel: true,
   },
   'cross-check': {
-    description: 'Codex looks over finished code named by file path for what was missed. Read-only.',
-    profile: { command: 'exec', promptMode: 'free', model: MODEL, effort: 'high', sandbox: 'read-only' },
+    description: 'looks over finished code named by file path for what was missed. Read-only.',
+    profile: { command: 'exec', promptMode: 'free', effort: 'high', sandbox: 'read-only' },
+    usesPrimaryModel: true,
   },
   'expert-persona': {
-    description: 'Codex answers a judgment question as a senior practitioner of the field the prompt names. Read-only.',
-    profile: { command: 'exec', promptMode: 'free', model: MODEL, effort: 'xhigh', sandbox: 'read-only' },
+    description: 'answers a judgment question as a senior practitioner of the field the prompt names. Read-only.',
+    profile: { command: 'exec', promptMode: 'free', effort: 'xhigh', sandbox: 'read-only' },
+    usesPrimaryModel: true,
   },
   delegation: {
-    description: 'Codex does well-scoped mechanical work and may write files in the working directory.',
-    profile: { command: 'exec', promptMode: 'free', model: MODEL, effort: 'medium', sandbox: 'workspace-write' },
+    description: 'does well-scoped mechanical work and may write files in the working directory.',
+    profile: { command: 'exec', promptMode: 'free', effort: 'medium', sandbox: 'workspace-write' },
+    usesPrimaryModel: true,
   },
   adhoc: {
-    description: 'Codex answers anything else, with the provider defaults.',
+    description: 'answers anything else, with the provider defaults.',
     profile: { command: 'exec', promptMode: 'free', sandbox: 'read-only' },
+    usesPrimaryModel: false,
   },
 }
 
@@ -55,10 +62,17 @@ export function agentTypeNames() {
   return Object.keys(TYPES)
 }
 
-// baseModelOf is the model a type is written for, or undefined when it runs on
-// the provider's default.
-export function baseModelOf(name) {
-  return TYPES[name].profile.model
+// baseModelOf is the model a type runs on, or undefined when it runs on the
+// provider's default.
+export function baseModelOf(name, config) {
+  const model = config.primary.model
+  return TYPES[name].usesPrimaryModel && model !== '' ? model : undefined
+}
+
+// profileOf is the profile a type is backed with: its own, on the primary model.
+function profileOf(name, config) {
+  const model = baseModelOf(name, config)
+  return model === undefined ? TYPES[name].profile : { ...TYPES[name].profile, model }
 }
 
 // The tool a stepped row ends each step with. The host refuses a call to a tool
@@ -89,8 +103,20 @@ export function hasModels(version) {
 // A variant is `{ base, name, model, purpose }` (see models.js): a type that runs
 // as its base does, on another model. It states the base as its purpose, never
 // its own name, so the statistics and the time estimate stay with the base.
-function describedWith(base, model) {
-  return TYPES[base].description + ' Runs on the model ' + model + '.'
+function describedWith(base, model, config) {
+  return descriptionOf(base, config) + ' Runs on the model ' + model + '.'
+}
+
+// How a description names a provider; a provider with no name here is named as
+// msgate spells it.
+const PROVIDER_NAMES = { codex: 'Codex', claude: 'Claude' }
+
+export function providerName(provider) {
+  return Object.hasOwn(PROVIDER_NAMES, provider) ? PROVIDER_NAMES[provider] : provider
+}
+
+function descriptionOf(name, config) {
+  return providerName(config.primary.provider) + ' ' + TYPES[name].description
 }
 
 function specOf(name, description, version) {
@@ -108,25 +134,52 @@ function specOf(name, description, version) {
 // agentSpecs is what the mod registers. The model and tool list matter only if
 // the engine does not answer: the cheapest model and one read-only tool, and
 // the progress tool when the engine runs steps.
-export function agentSpecs(version) {
-  return agentTypeNames().map((name) => specOf(name, TYPES[name].description, version))
+export function agentSpecs(version, config) {
+  return agentTypeNames().map((name) => specOf(name, descriptionOf(name, config), version))
 }
 
-export function variantSpecs(version, variants) {
-  return variants.map((variant) => specOf(variant.name, describedWith(variant.base, variant.model), version))
+export function variantSpecs(version, variants, config) {
+  return variants.map((variant) => specOf(variant.name, describedWith(variant.base, variant.model, config), version))
 }
 
 function steppedFor(version) {
   return hasSteps(version) ? { stepped: true } : {}
 }
 
-// backArgs is the `backType` call that hands a type's profile to the engine.
-export function backArgs(name, version) {
-  return { type: name, ...TYPES[name].profile, ...steppedFor(version) }
+// The first engine minor that takes a provider and a fallback chain per type.
+const CHAIN_ENGINE_MINOR = 7
+
+// hasChain tells whether an engine of this version runs a type on the provider
+// and with the fallback chain it is backed with. An older one ignores both.
+export function hasChain(version) {
+  return atLeastMinor(version, CHAIN_ENGINE_MINOR)
 }
 
-export function variantBackArgs(variant, version) {
-  return { type: variant.name, ...TYPES[variant.base].profile, model: variant.model, purpose: variant.base, ...steppedFor(version) }
+// The provider an engine runs when the type names none, the only one an engine
+// before the chain can run.
+const ENGINE_DEFAULT_PROVIDER = 'codex'
+
+// canRunOn tells whether an engine of this version runs the types on a provider.
+export function canRunOn(version, provider) {
+  return hasChain(version) || provider === ENGINE_DEFAULT_PROVIDER
+}
+
+function routingFor(version, config, effort) {
+  if (!hasChain(version)) return {}
+  const routing = { provider: config.primary.provider }
+  if (config.fallback !== null) routing.fallback = chainOf(config.fallback, effort)
+  return routing
+}
+
+// backArgs is the `backType` call that hands a type's profile to the engine.
+export function backArgs(name, version, config) {
+  const profile = profileOf(name, config)
+  return { type: name, ...profile, ...steppedFor(version), ...routingFor(version, config, profile.effort) }
+}
+
+export function variantBackArgs(variant, version, config) {
+  const profile = TYPES[variant.base].profile
+  return { type: variant.name, ...profile, model: variant.model, purpose: variant.base, ...steppedFor(version), ...routingFor(version, config, profile.effort) }
 }
 
 // The hidden type that stands for a run in the agent list. It is offered to no

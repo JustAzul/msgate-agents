@@ -1,5 +1,9 @@
 import { expect, test } from 'claude-code/testing'
-import { modelVariants } from '../hooks/models.js'
+import { modelVariants as variantsOver } from '../hooks/models.js'
+
+// The bases as the default settings run them: every base but adhoc on gpt-6.2-sol.
+const onSol = (base: string) => (base === 'adhoc' ? undefined : 'gpt-6.2-sol')
+const modelVariants = (catalog: any) => variantsOver(catalog, onSol)
 
 const listed = (...ids: string[]) => ids.map((id) => ({ id, name: id, visibility: 'list' }))
 const catalog = (models: any[], provider = 'codex') => ({ provider, models })
