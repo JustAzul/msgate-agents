@@ -55,7 +55,8 @@ is ill-posed or missing context, say so before answering.
 
 ## After the run
 
-- Attribute with the persona: "Codex (as a senior [domain] engineer) says…".
+- Attribute with the persona and the provider that answered (`msgate status
+  <run_id>`, the `provider:` line): "Codex (as a senior [domain] engineer) says…".
 - Relay its pushback unsanitized. "You are asking the wrong question" is often
   the most valuable part.
 - A generic answer despite the framing means the axes were too vague. Re-prompt
