@@ -6,7 +6,8 @@
 
 **`msgate-agents` is a Claude Code plugin that gives Claude six ready-made
 agents: a second opinion, a code review, a cross-check, an expert persona,
-delegated work and an open question for another agent (Codex today).** Claude
+delegated work and an open question for another agent (Codex by default, with
+Claude as its fallback, both [configurable](#who-answers)).** Claude
 calls them through the Agent tool; each one shows as a native background agent
 whose row streams what the other agent is doing, and whose report comes back to
 Claude when the run ends. A SendMessage to the agent continues the same
@@ -26,6 +27,7 @@ into two plugins.
 
 - [Install](#install)
 - [The six agents](#the-six-agents)
+- [Who answers](#who-answers)
 - [When the engine is missing](#when-the-engine-is-missing)
 - [The hidden run row](#the-hidden-run-row)
 - [The dispatch skill](#the-dispatch-skill)
@@ -47,8 +49,8 @@ claude plugin install msgate-agents@msgate-agents
 
 Neither plugin declares the other as a dependency: this one looks for the engine
 when the session starts. Restart Claude Code after installing. The engine needs
-the provider CLI on `PATH` and logged in (`codex` for the Codex provider); see
-its README.
+the provider CLI on `PATH` and logged in (`codex` for the Codex provider,
+`claude` for the Claude fallback); see its README.
 
 Which engine version unlocks what:
 
@@ -57,9 +59,11 @@ Which engine version unlocks what:
 | 1.0 | the six agent types, and the band alone for flagged runs |
 | 1.1 or later | also the [hidden run row](#the-hidden-run-row) |
 | 1.4 or later | also the [model types](#the-six-agents) and, for every type and for the hidden run row, [steps](#the-hidden-run-row) |
+| 1.7 or later | also the [primary provider and the fallback](#who-answers) of every type |
 
 With an engine below 1.4 the plugin works as it did before: no model types and
-no steps.
+no steps. Below 1.7 every type runs on Codex with the configured primary model
+and no fallback.
 
 ### Update
 
@@ -87,6 +91,9 @@ start.
 | `expert-persona` | a judgment question answered as a senior practitioner of a field | gpt-6.2-sol | xhigh | read-only |
 | `delegation` | well-scoped mechanical work; the only type that writes files | gpt-6.2-sol | medium | workspace-write |
 | `adhoc` | anything else | provider default | provider default | read-only |
+
+The model column is the default primary model; [the settings](#who-answers)
+change it.
 
 The types are offered to Claude only once the dispatch skill has loaded in the
 session, and only when the engine was found. Each description says the type is
@@ -118,6 +125,46 @@ If the engine fails to answer a request, the type's fallback (a Haiku model
 with only the `Read` tool) answers `msgate: the hand-off to the agent failed, so
 this is not its answer.`, so a failed hand-off never passes for the other
 agent's opinion.
+
+## Who answers
+
+Every type runs on a primary provider and model, and, with a msgate engine from
+1.7 on, falls back to a second provider when the primary cannot take the call:
+out of quota, rate-limited or logged out. The engine decides when to fall over
+and records every attempt; a transient failure (network, 5xx) is retried on the
+primary, up to 10 attempts over about an hour, and never falls over. Both are
+plugin settings, set per install, so a consumer changes them without touching
+the code:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `primary_provider` | `codex` | the provider every type runs on first: `codex` or `claude` |
+| `primary_model` | `gpt-6.2-sol` | its model, for every type but `adhoc`; empty for the provider's default |
+| `fallback_enabled` | `true` | `false` runs the primary alone |
+| `fallback_provider` | `claude` | the provider that answers when the primary cannot: `codex` or `claude` |
+| `fallback_model` | `claude-opus-5-5` | its model; empty for the provider's default |
+| `fallback_effort` | empty | its effort for every type; empty for each type's own effort |
+
+Change them in `/config` (the `msgate-agents` rows), at install, or in
+`settings.json` under `pluginConfigs` → the plugin's id → `options`. A change
+reloads the plugin. The plugin checks every value: a provider it does not know,
+a model holding a space, `,` or `=`, a model of the other provider's family
+(`gpt-…` on `claude`, `claude-…` on `codex`: changing a provider alone keeps the
+other provider's default model, so set its model too, or leave it empty), or an
+effort the fallback provider does not
+take (Codex: `minimal`, `low`, `medium`, `high`, `xhigh`; Claude: `low`,
+`medium`, `high`, `xhigh`, `max`) is refused, never replaced by its default:
+the session shows a notice naming the setting and offers no type until it is
+fixed. A primary provider other than `codex` needs the engine 1.7 or later and
+is refused the same way below it. With `claude` as the primary, the model types
+are not added: the catalog they come from is Codex's.
+
+The Claude provider keeps no session. A conversation whose last answer came
+from the Claude fallback cannot take a follow-up: a SendMessage to that agent
+answers `msgate: this agent's last answer came from the Claude fallback, which
+keeps no session, so a follow-up cannot continue it.` and asks for a new agent.
+The answer's trailer does not name the provider that answered;
+`msgate status <run_id>` does (`provider:` and one `attempt` line per try).
 
 ## When the engine is missing
 
@@ -173,7 +220,7 @@ result, and to report another agent's findings with attribution and open
 disagreement instead of applying its patches. It prefers an agent type, a model
 type included, to the engine's `run` tool, and keeps the tool for what a type
 does not carry: a `sandbox` other than the type's, a `cwd`, a `provider` other
-than Codex, or the `conversation_id` of a conversation no agent type holds. It
+than the types' primary, or the `conversation_id` of a conversation no agent type holds. It
 also covers the `jobs` tool and the `msgate` command line, with the explicit
 `--model`, `--effort` and `--sandbox` each purpose needs, since the command line
 applies no profile.

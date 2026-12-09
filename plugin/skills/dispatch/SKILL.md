@@ -1,8 +1,8 @@
 ---
 name: dispatch
 description: >
-  Dispatch work to another AI coding agent (Codex today) through the msgate
-  engine: second opinion, independent diff review, cross-check, expert-persona
+  Dispatch work to another AI coding agent (Codex, falling back to Claude)
+  through the msgate engine: second opinion, independent diff review, cross-check, expert-persona
   consult, delegated subtask, follow-ups, background jobs. Use whenever the user
   asks Codex, GPT or OpenAI to weigh in, review or do something, even before any
   code is attached. Trigger: "pergunta pro codex", "manda pro codex", "o que o
@@ -40,6 +40,9 @@ workspace-write`.
 | `expert-persona` | judgment question framed as a senior practitioner; "como um sênior de X" | gpt-6.2-sol / xhigh / read-only | `references/expert-persona.md` |
 | `delegation` | well-scoped mechanical work; the only purpose that writes | gpt-6.2-sol / medium / workspace-write | `references/delegation.md` |
 | `adhoc` | anything else | provider defaults / read-only | none |
+
+The model column is the default primary model of the agent types; the plugin
+settings can change it (see **Who answers** below).
 
 Load only the reference for the chosen purpose. A user override always wins
 (`--effort xhigh`, `--model <id>`, `--sandbox read-only`); say which override ran.
@@ -83,15 +86,28 @@ carries the output (cut at 64 KiB) ending in
   CLI or the `run` tool with `--model`.
 - `msgate-agents:code-review` takes the review target as its whole prompt:
   `uncommitted`, `base <branch>` or `commit <sha>`.
+- **Who answers.** The types run on the primary provider and model of the
+  plugin settings: `codex` and `gpt-6.2-sol` unless changed. With the engine
+  1.7.0 or later, a call the primary cannot take (out of quota, rate-limited,
+  logged out) goes to the fallback provider: `claude` on `claude-opus-5-5`, at
+  the type's own effort, unless changed. A transient failure (network, 5xx) is
+  retried on the primary, up to 10 attempts over about an hour, and never falls
+  over. The trailer does not name who answered: `msgate status <run_id>` prints
+  `provider:` and one `attempt` line per try. The settings are the
+  `msgate-agents` rows of `/config` (`primary_provider`, `primary_model`,
+  `fallback_enabled`, `fallback_provider`, `fallback_model`, `fallback_effort`);
+  a value the plugin refuses hides every type, with a notice naming it.
 - An `effort` in the Agent call replaces the profile's effort for that agent,
   its follow-ups included, with the engine 1.2.0 or later. Set it only when the
-  user asks for an effort. These types run Codex, so pass `low`, `medium`,
-  `high` or `xhigh`: Codex has no `max`, and a run asked for `max` fails. An
+  user asks for an effort. Pass `low`, `medium`, `high` or `xhigh`, which both
+  Codex and Claude take: Codex has no `max`, and a run asked for `max` fails. An
   older engine ignores the field and runs the profile's effort.
 - A follow-up is a SendMessage to the agent; it continues the same
   conversation. If the agent answers that its conversation is no longer
   recorded, continue with the `run` tool and the conversation id from the
-  trailer.
+  trailer. If it answers that its last answer came from the Claude fallback,
+  which keeps no session, start a new agent with a prompt that carries what the
+  follow-up needs.
 - Stopping the agent (TaskStop) cancels its run.
 - An answer that starts with `msgate: the hand-off to the agent failed` is not
   the other agent's answer: report it as a failed dispatch, never as its
@@ -101,7 +117,7 @@ The engine also gives two tools. Prefer the agent type over `mcp__msgate__run`
 whenever one covers the request, a model the user named included: a type shows
 as a native agent with its report, follow-ups and stop. Use the tool for what a
 type does not carry: a `sandbox` other than the type's profile, a `cwd`, a
-`provider` other than Codex, the `conversation_id` of a conversation no agent
+`provider` other than the types' primary, the `conversation_id` of a conversation no agent
 type holds, or an effort with an engine before 1.2.0. A run started with the
 tool also shows as an agent row while it works (with the engine 1.4.0 or later
 and this plugin loaded), and its result still arrives as the notice below. By
@@ -214,7 +230,9 @@ pastes the snippet that matters, states the decision and Claude's current lean.
 ## After the run
 
 1. **Quote with attribution**, so the user hears a second voice: "Codex says…",
-   in the user's language.
+   in the user's language. With a fallback configured, check who answered
+   (`msgate status <run_id>`, the `provider:` line) and name that provider: an
+   answer from the fallback is not the primary's opinion.
 2. **Disagree openly** when the take conflicts with yours: "I disagree with Codex
    here because…". Compare reasoning; capitulating or rubber-stamping is
    consensus theater.
