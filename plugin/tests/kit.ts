@@ -11,7 +11,7 @@ export type BackCall = { type: string; command: string; promptMode: string; mode
 // `models` function out of the interface, as an engine before 1.4 does.
 export type Engine = { kind: 'absent' } | { kind: 'present'; version: string | (() => Promise<string>); refuse?: string[]; hasModels?: boolean }
 
-export const present = (version = '1.0.0', refuse: string[] = [], hasModels = true): Engine => ({ kind: 'present', version, refuse, hasModels })
+export const present = (version: string | (() => Promise<string>) = '1.0.0', refuse: string[] = [], hasModels = true): Engine => ({ kind: 'present', version, refuse, hasModels })
 export const absent: Engine = { kind: 'absent' }
 
 export type FlaggedRun = { run_id: string; purpose: string; source: string; started_at: string }

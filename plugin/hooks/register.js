@@ -1,4 +1,4 @@
-import { DISPATCH_SKILL, agentSpecs, agentTypeNames, backArgs, baseModelOf, canRunOn, hasModels, isRunType, typeOf, variantBackArgs, variantSpecs } from './agents.js'
+import { DISPATCH_SKILL, agentSpecs, agentTypeNames, backArgs, baseModelOf, canRunOn, hasModels, hasTimeout, isRunType, typeOf, variantBackArgs, variantSpecs } from './agents.js'
 import { problemText, readConfig } from './config.js'
 import { hasModelPolicy, modelVariants } from './models.js'
 import { followUpText } from './reports.js'
@@ -16,6 +16,10 @@ const BACKED_TYPES = { plugin: 'msgate-agents', key: 'backedTypes' }
 const VARIANTS = { plugin: 'msgate-agents', key: 'variants' }
 // Set once the session was told the engine is missing, so a reload says nothing more.
 const ENGINE_NOTICE = { plugin: 'msgate-agents', key: 'engineNoticeShown' }
+// The refused-setting notice the session was last shown, so a reload that
+// refuses the same setting says nothing more. A start that refuses nothing
+// clears it.
+const SETTINGS_NOTICE = { plugin: 'msgate-agents', key: 'settingsNoticeShown' }
 
 const ENGINE_MAJOR = 1
 const NEEDS_ENGINE = 'msgate-agents needs the msgate engine plugin ' + ENGINE_MAJOR + '.x'
@@ -156,9 +160,18 @@ function settingsFor(read, version) {
 // refused: they are registered hidden, so only their names matter.
 const DEFAULT_CONFIG = readConfig({}).config
 
+// noteIgnoredTimeout says why a time limit from the settings does not reach an
+// engine that drops it.
+function noteIgnoredTimeout($, version, config) {
+  if (config.timeout === null || hasTimeout(version)) return
+  $.ui.log('msgate-agents: the setting agent_timeout_minutes needs the msgate engine 1.8.0 or later, and this one is ' + version + ', so the agents run with no time limit', { to: 'debug' })
+}
+
 // backEverything backs the six types, the hidden run type and the model
 // variants, in that order, and records what the engine backed.
 async function backEverything($, version, config) {
+  noteIgnoredTimeout($, version, config)
+  await $.state.set(SETTINGS_NOTICE, null)
   const backed = await backTypes($, version, config)
   await $.state.set(BACKED_TYPES, backed)
   await startRunRows($, version)
@@ -170,8 +183,12 @@ async function backEverything($, version, config) {
 async function refuseSettings($, version, problem) {
   await $.state.set(BACKED_TYPES, [])
   await startRunRows($, version)
-  await $.ui.toast(problemText(problem))
-  $.ui.log(problemText(problem), { to: 'debug' })
+
+  const notice = problemText(problem)
+  $.ui.log(notice, { to: 'debug' })
+  if ((await $.state.get(SETTINGS_NOTICE)).value === notice) return
+  await $.state.set(SETTINGS_NOTICE, notice)
+  await $.ui.toast(notice)
 }
 
 export function register(on, options) {

@@ -1,6 +1,6 @@
 {
   "name": "msgate-agents",
-  "description": "msgate-agents: ready-made agent types (second opinion, code review, cross-check, expert persona, delegation, ad hoc) that the msgate engine plugin answers with Codex, falling back to Claude, both configurable, plus the dispatch skill.",
+  "description": "msgate-agents: ready-made agent types (second opinion, code review, cross-check, expert persona, delegation, ad hoc) that the msgate engine plugin answers with Codex, falling back to Claude, both configurable, with a configurable time limit per run, plus the dispatch skill.",
   "author": {
     "name": "Diego (Azul) Ferreira"
   },
@@ -43,6 +43,12 @@
       "type": "string",
       "title": "Fallback effort",
       "description": "The effort of the fallback provider for every type. Empty: each type's own effort.",
+      "default": ""
+    },
+    "agent_timeout_minutes": {
+      "type": "string",
+      "title": "Agent time limit (minutes)",
+      "description": "With msgate engine 1.8.0 or later, how long each run of an agent may take, retries and fallback included, in whole minutes from 1 to 1440; set, it wins over MSGATE_AGENT_TIMEOUT. Empty: the environment variable MSGATE_AGENT_TIMEOUT (in seconds, 0 for no limit) or else the engine's 45 minutes.",
       "default": ""
     }
   }

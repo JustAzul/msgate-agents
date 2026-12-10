@@ -44,7 +44,9 @@ test('with the fallback switched off every type names its provider and no chain'
   const w = world(on, present('1.7.0'))
   await $.session.start(START)
 
-  for (const call of w.backCalls.filter((c: any) => c.type !== 'run')) {
+  const typed = w.backCalls.filter((c: any) => c.type !== 'run')
+  expect(typed).toHaveLength(6)
+  for (const call of typed) {
     expect(call.provider).toBe('codex')
     expect('fallback' in call).toBe(false)
   }
@@ -116,6 +118,21 @@ for (const [label, options, field, value] of BAD_SETTINGS) {
     for (const name of TYPES) expect(await offer($, 'msgate-agents:' + name)).toEqual({ isOffered: false })
   })
 }
+
+test('a refused setting shows its notice once across reloads, and again when it comes back after a start that refused nothing', { options: { primary_provider: 'claude', primary_model: 'claude-opus-5-5' } }, async ($, on) => {
+  // A claude primary is refused below engine 1.7.0 and accepted from it, so the engine found decides each start.
+  const versions = ['1.6.9', '1.6.9', '1.7.0', '1.6.9']
+  const w = world(on, present(async () => versions.shift() as string))
+
+  await $.session.start(START)
+  await $.session.start(START)
+  expect(w.toasts).toHaveLength(1)
+  expect(w.debugLogs.filter((line) => line.includes('primary_provider'))).toHaveLength(2)
+
+  await $.session.start(START)
+  await $.session.start(START)
+  expect(w.toasts).toHaveLength(2)
+})
 
 test('the fallback settings are not read while the fallback is switched off', { options: { fallback_enabled: false, fallback_provider: 'gemini' } }, async ($, on) => {
   const w = world(on, present('1.7.0'))

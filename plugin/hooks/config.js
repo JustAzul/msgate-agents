@@ -10,7 +10,15 @@ const DEFAULTS = {
   fallback_provider: 'claude',
   fallback_model: 'claude-opus-5-5',
   fallback_effort: '',
+  agent_timeout_minutes: '',
 }
+
+// The agent time limit is set in whole minutes, up to a day: longer is more
+// likely seconds typed as minutes (MSGATE_AGENT_TIMEOUT takes seconds) than a
+// wish. The engine takes it in seconds.
+const MAX_TIMEOUT_MINUTES = 1440
+const WHOLE_MINUTES = /^[1-9][0-9]*$/
+const SECONDS_PER_MINUTE = 60
 
 // The providers msgate runs, each with the efforts its CLI takes. A provider
 // msgate adds is named here before a setting can pick it.
@@ -80,16 +88,33 @@ function readFallback(options) {
   )
 }
 
-// readConfig turns the plugin's options into `{ config: { primary, fallback } }`,
-// where `fallback` is null when it is switched off and an empty text stands for
-// "the provider's own default"; or `{ problem: { field, value, reason } }` for
-// the first setting it refuses. A setting is never replaced by its default.
+// The host loads the module only with a text value here, so only the text is
+// checked.
+function readTimeout(options) {
+  const value = optionOf(options, 'agent_timeout_minutes')
+  if (value === '') return { timeout: null }
+
+  const minutes = WHOLE_MINUTES.test(value) ? Number(value) : null
+  if (minutes === null || minutes > MAX_TIMEOUT_MINUTES) {
+    return refusal('agent_timeout_minutes', value, 'it takes whole minutes from 1 to ' + MAX_TIMEOUT_MINUTES + ' (empty for MSGATE_AGENT_TIMEOUT, in seconds, or the engine\'s 45 minutes)')
+  }
+  return { timeout: minutes * SECONDS_PER_MINUTE }
+}
+
+// readConfig turns the plugin's options into `{ config: { primary, fallback,
+// timeout } }`, where `fallback` is null when it is switched off, `timeout` is
+// the agent time limit in seconds or null when none is set, and an empty text
+// stands for "the provider's own default"; or `{ problem: { field, value,
+// reason } }` for the first setting it refuses. A setting is never replaced by
+// its default.
 export function readConfig(options) {
   const primary = readPrimary(options)
   if (primary.problem !== undefined) return primary
   const fallback = readFallback(options)
   if (fallback.problem !== undefined) return fallback
-  return { config: { primary: primary.primary, fallback: fallback.fallback } }
+  const timeout = readTimeout(options)
+  if (timeout.problem !== undefined) return timeout
+  return { config: { primary: primary.primary, fallback: fallback.fallback, timeout: timeout.timeout } }
 }
 
 // problemText is the notice for a refused setting.

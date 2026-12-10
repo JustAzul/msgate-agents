@@ -171,15 +171,33 @@ function routingFor(version, config, effort) {
   return routing
 }
 
+// The first engine minor that takes a time limit per type.
+const TIMEOUT_ENGINE_MINOR = 8
+
+// hasTimeout tells whether an engine of this version bounds a type's runs by
+// the time limit it is backed with. An older one drops it.
+export function hasTimeout(version) {
+  return atLeastMinor(version, TIMEOUT_ENGINE_MINOR)
+}
+
+// limitFor names a time limit only when one is set: left out, the engine applies
+// MSGATE_AGENT_TIMEOUT or its own default.
+function limitFor(version, config) {
+  return hasTimeout(version) && config.timeout !== null ? { timeout: config.timeout } : {}
+}
+
 // backArgs is the `backType` call that hands a type's profile to the engine.
 export function backArgs(name, version, config) {
   const profile = profileOf(name, config)
-  return { type: name, ...profile, ...steppedFor(version), ...routingFor(version, config, profile.effort) }
+  return { type: name, ...profile, ...steppedFor(version), ...routingFor(version, config, profile.effort), ...limitFor(version, config) }
 }
 
 export function variantBackArgs(variant, version, config) {
   const profile = TYPES[variant.base].profile
-  return { type: variant.name, ...profile, model: variant.model, purpose: variant.base, ...steppedFor(version), ...routingFor(version, config, profile.effort) }
+  return {
+    type: variant.name, ...profile, model: variant.model, purpose: variant.base,
+    ...steppedFor(version), ...routingFor(version, config, profile.effort), ...limitFor(version, config),
+  }
 }
 
 // The hidden type that stands for a run in the agent list. It is offered to no
