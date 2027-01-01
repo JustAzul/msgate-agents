@@ -28,6 +28,7 @@ into two plugins.
 - [Install](#install)
 - [The six agents](#the-six-agents)
 - [Who answers](#who-answers)
+- [Time limit](#time-limit)
 - [When the engine is missing](#when-the-engine-is-missing)
 - [The hidden run row](#the-hidden-run-row)
 - [The dispatch skill](#the-dispatch-skill)
@@ -60,10 +61,11 @@ Which engine version unlocks what:
 | 1.1 or later | also the [hidden run row](#the-hidden-run-row) |
 | 1.4 or later | also the [model types](#the-six-agents) and, for every type and for the hidden run row, [steps](#the-hidden-run-row) |
 | 1.7 or later | also the [primary provider and the fallback](#who-answers) of every type |
+| 1.8 or later | also the [time limit](#time-limit) of every run, and a trailer that names the fallback that answered |
 
 With an engine below 1.4 the plugin works as it did before: no model types and
 no steps. Below 1.7 every type runs on Codex with the configured primary model
-and no fallback.
+and no fallback. Below 1.8 a run has no time limit.
 
 ### Update
 
@@ -132,9 +134,10 @@ Every type runs on a primary provider and model, and, with a msgate engine from
 1.7 on, falls back to a second provider when the primary cannot take the call:
 out of quota, rate-limited or logged out. The engine decides when to fall over
 and records every attempt; a transient failure (network, 5xx) is retried on the
-primary, up to 10 attempts over about an hour, and never falls over. Both are
-plugin settings, set per install, so a consumer changes them without touching
-the code:
+primary, up to 10 attempts over about an hour, cut short by the
+[time limit](#time-limit) with an engine from 1.8 on, and never falls over. Both
+are plugin settings, set per install, so a consumer changes them without
+touching the code:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -144,6 +147,7 @@ the code:
 | `fallback_provider` | `claude` | the provider that answers when the primary cannot: `codex` or `claude` |
 | `fallback_model` | `claude-opus-5-5` | its model; empty for the provider's default |
 | `fallback_effort` | empty | its effort for every type; empty for each type's own effort |
+| `agent_timeout_minutes` | empty | the [time limit](#time-limit) of each run, in minutes |
 
 Change them in `/config` (the `msgate-agents` rows), at install, or in
 `settings.json` under `pluginConfigs` → the plugin's id → `options`. A change
@@ -163,8 +167,41 @@ The Claude provider keeps no session. A conversation whose last answer came
 from the Claude fallback cannot take a follow-up: a SendMessage to that agent
 answers `msgate: this agent's last answer came from the Claude fallback, which
 keeps no session, so a follow-up cannot continue it.` and asks for a new agent.
-The answer's trailer does not name the provider that answered;
+
+With an engine from 1.8 on, the trailer of an answer the fallback gave names it:
+`[msgate run <id> · conversation <id> · <outcome> · answered by
+<provider>[/<model>], fallback from <provider>[/<model>]: <reason>]`. An answer
+whose trailer lacks that part came from the primary; a run that failed never has
+it. Below 1.8 the trailer never names who answered, and neither does the result
+of a run started from the CLI or the engine's `run` tool; there,
 `msgate status <run_id>` does (`provider:` and one `attempt` line per try).
+
+## Time limit
+
+With a msgate engine from 1.8 on, every run of an agent ends when its time
+limit passes: the first turn and each follow-up, its retries and its fallback
+included. A run cut off ends with the outcome `timeout`, and the agent answers
+`msgate run <id> ended timeout: the provider timed out after <limit>`; a retry
+whose wait would pass the limit is not made, and the run ends `failed`. A
+primary that hangs uses the whole limit, so the fallback does not run.
+
+The limit is, first to last:
+
+1. the setting `agent_timeout_minutes`, in whole minutes from 1 to 1440, when it
+   is set;
+2. else the environment variable `MSGATE_AGENT_TIMEOUT` of Claude Code, in
+   **seconds**, `0` for no limit, which the engine reads and which also bounds
+   the rows of other plugins;
+3. else the engine's default, 45 minutes.
+
+The setting is empty by default, so the environment variable or the default
+applies. Once it is set, it wins over `MSGATE_AGENT_TIMEOUT`, `0` included; to
+run these agents with no limit, leave it empty and set `MSGATE_AGENT_TIMEOUT=0`.
+A value that is not a whole number of minutes in that range (`0`, `45m`, `1.5`,
+`1441`) is refused like any other setting: a notice names it and no type is
+offered until it is fixed. In `settings.json` the value is text (`"30"`, not
+`30`): Claude Code does not load the plugin's module with a number there. Below
+the engine 1.8 the setting does nothing, and a debug line says so.
 
 ## When the engine is missing
 

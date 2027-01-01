@@ -59,7 +59,9 @@ user asks for, the model types below. Call the Agent tool with `subagent_type`
 set to one, a short `description` and the self-contained `prompt`. Each runs its profile as an engine job and shows as a native
 background agent: its row streams what the agent is doing, and its report
 carries the output (cut at 64 KiB) ending in
-`[msgate run <run_id> · conversation <conversation_id> · <outcome>]`.
+`[msgate run <run_id> · conversation <conversation_id> · <outcome>]`; with the
+engine 1.8.0 or later, an answer the fallback gave ends the trailer with
+` · answered by <provider>[/<model>], fallback from <provider>[/<model>]: <reason>`.
 
 - The types, the model types included, are offered only once this skill has
   loaded in the session, and only when the msgate engine plugin (1.x) is
@@ -91,12 +93,21 @@ carries the output (cut at 64 KiB) ending in
   1.7.0 or later, a call the primary cannot take (out of quota, rate-limited,
   logged out) goes to the fallback provider: `claude` on `claude-opus-5-5`, at
   the type's own effort, unless changed. A transient failure (network, 5xx) is
-  retried on the primary, up to 10 attempts over about an hour, and never falls
-  over. The trailer does not name who answered: `msgate status <run_id>` prints
-  `provider:` and one `attempt` line per try. The settings are the
-  `msgate-agents` rows of `/config` (`primary_provider`, `primary_model`,
-  `fallback_enabled`, `fallback_provider`, `fallback_model`, `fallback_effort`);
-  a value the plugin refuses hides every type, with a notice naming it.
+  retried on the primary and never falls over. With the engine 1.8.0 or later,
+  an answer whose trailer has no `answered by` came from the primary; with an
+  older engine the trailer never says, and `msgate status <run_id>` prints
+  `provider:` and one `attempt` line per try.
+- **Time limit.** With the engine 1.8.0 or later every run of a type ends when
+  its limit passes, retries and fallback included: 45 minutes unless the
+  `agent_timeout_minutes` setting (minutes) or the `MSGATE_AGENT_TIMEOUT`
+  environment variable (seconds) says otherwise. A run cut off ends `timeout`
+  (`msgate run <id> ended timeout: the provider timed out after <limit>`):
+  report it as a failed dispatch, and for work that needs longer tell the user
+  about the setting rather than retrying the same prompt.
+- The settings are the `msgate-agents` rows of `/config` (`primary_provider`,
+  `primary_model`, `fallback_enabled`, `fallback_provider`, `fallback_model`,
+  `fallback_effort`, `agent_timeout_minutes`); a value the plugin refuses hides
+  every type, with a notice naming it.
 - An `effort` in the Agent call replaces the profile's effort for that agent,
   its follow-ups included, with the engine 1.2.0 or later. Set it only when the
   user asks for an effort. Pass `low`, `medium`, `high` or `xhigh`, which both
@@ -230,9 +241,10 @@ pastes the snippet that matters, states the decision and Claude's current lean.
 ## After the run
 
 1. **Quote with attribution**, so the user hears a second voice: "Codex says…",
-   in the user's language. With a fallback configured, check who answered
-   (`msgate status <run_id>`, the `provider:` line) and name that provider: an
-   answer from the fallback is not the primary's opinion.
+   in the user's language. With a fallback configured, check who answered (the
+   trailer's `answered by`, else `msgate status <run_id>`, the `provider:` line)
+   and name that provider: an answer from the fallback is not the primary's
+   opinion.
 2. **Disagree openly** when the take conflicts with yours: "I disagree with Codex
    here because…". Compare reasoning; capitulating or rubber-stamping is
    consensus theater.
