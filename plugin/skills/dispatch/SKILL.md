@@ -60,7 +60,7 @@ set to one, a short `description` and the self-contained `prompt`. Each runs its
 background agent: its row streams what the agent is doing, and its report
 carries the output (cut at 64 KiB) ending in
 `[msgate run <run_id> · conversation <conversation_id> · <outcome>]`; with the
-engine 1.8.0 or later, an answer the fallback gave ends the trailer with
+engine 1.8.0 or later, a first answer the fallback gave ends the trailer with
 ` · answered by <provider>[/<model>], fallback from <provider>[/<model>]: <reason>`.
 
 - The types, the model types included, are offered only once this skill has
@@ -94,9 +94,10 @@ engine 1.8.0 or later, an answer the fallback gave ends the trailer with
   logged out) goes to the fallback provider: `claude` on `claude-opus-5-5`, at
   the type's own effort, unless changed. A transient failure (network, 5xx) is
   retried on the primary and never falls over. With the engine 1.8.0 or later,
-  an answer whose trailer has no `answered by` came from the primary; with an
-  older engine the trailer never says, and `msgate status <run_id>` prints
-  `provider:` and one `attempt` line per try.
+  an agent's first answer came from the primary unless its trailer has
+  `answered by`; with an older engine, `msgate status <run_id>` of that first
+  run prints `provider:` and one `attempt` line per try. A follow-up is answered
+  by whoever gave the first answer, and its trailer never says so.
 - **Time limit.** With the engine 1.8.0 or later every run of a type ends when
   its limit passes, retries and fallback included: 45 minutes unless the
   `agent_timeout_minutes` setting (minutes) or the `MSGATE_AGENT_TIMEOUT`
@@ -241,10 +242,10 @@ pastes the snippet that matters, states the decision and Claude's current lean.
 ## After the run
 
 1. **Quote with attribution**, so the user hears a second voice: "Codex says…",
-   in the user's language. With a fallback configured, check who answered (the
-   trailer's `answered by`, else `msgate status <run_id>`, the `provider:` line)
-   and name that provider: an answer from the fallback is not the primary's
-   opinion.
+   in the user's language. With a fallback configured, check who answered (for an
+   agent, **Who answers** above; for a CLI or `run` tool run,
+   `msgate status <run_id>`) and name that provider: an answer from the fallback
+   is not the primary's opinion.
 2. **Disagree openly** when the take conflicts with yours: "I disagree with Codex
    here because…". Compare reasoning; capitulating or rubber-stamping is
    consensus theater.

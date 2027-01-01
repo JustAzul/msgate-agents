@@ -168,19 +168,21 @@ from the Claude fallback cannot take a follow-up: a SendMessage to that agent
 answers `msgate: this agent's last answer came from the Claude fallback, which
 keeps no session, so a follow-up cannot continue it.` and asks for a new agent.
 
-With an engine from 1.8 on, the trailer of an answer the fallback gave names it:
-`[msgate run <id> · conversation <id> · <outcome> · answered by
-<provider>[/<model>], fallback from <provider>[/<model>]: <reason>]`. An answer
-whose trailer lacks that part came from the primary; a run that failed never has
-it. Below 1.8 the trailer never names who answered, and neither does the result
-of a run started from the CLI or the engine's `run` tool; there,
+With an engine from 1.8 on, the trailer of an agent's first answer names the
+fallback when the fallback gave it: `[msgate run <id> · conversation <id> ·
+<outcome> · answered by <provider>[/<model>], fallback from
+<provider>[/<model>]: <reason>]`. A first answer without that part came from the
+primary; a run that failed never has it. A follow-up is answered by whoever gave
+the first answer, with no fallback of its own, and its trailer does not say who.
+Below 1.8 no trailer names who answered, and neither does the result of a run
+started from the CLI or the engine's `run` tool; for a run with a fallback,
 `msgate status <run_id>` does (`provider:` and one `attempt` line per try).
 
 ## Time limit
 
 With a msgate engine from 1.8 on, every run of an agent ends when its time
-limit passes: the first turn and each follow-up, its retries and its fallback
-included. A run cut off ends with the outcome `timeout`, and the agent answers
+limit passes: the first turn, its retries and its fallback included, and each
+follow-up. A run cut off ends with the outcome `timeout`, and the agent answers
 `msgate run <id> ended timeout: the provider timed out after <limit>`; a retry
 whose wait would pass the limit is not made, and the run ends `failed`. A
 primary that hangs uses the whole limit, so the fallback does not run.
@@ -201,7 +203,8 @@ A value that is not a whole number of minutes in that range (`0`, `45m`, `1.5`,
 `1441`) is refused like any other setting: a notice names it and no type is
 offered until it is fixed. In `settings.json` the value is text (`"30"`, not
 `30`): Claude Code does not load the plugin's module with a number there. Below
-the engine 1.8 the setting does nothing, and a debug line says so.
+the engine 1.8 a valid value has no effect, and a debug line says so; a bad one
+is refused all the same.
 
 ## When the engine is missing
 
